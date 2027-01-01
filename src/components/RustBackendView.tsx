@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Copy, Download, Play } from 'lucide-react';
 import { RUST_BACKEND_FILES } from '../data/rustBackendSource';
+import { designPrimersOfflineFirst } from '../utils/engineClient';
 
 export function RustBackendView() {
   const [activeFile, setActiveFile] = useState(RUST_BACKEND_FILES[1].filename);
@@ -43,20 +44,15 @@ export function RustBackendView() {
     try {
       const sample = 'ATGGAGGAGCCGCAGTCAGATCCTAGCGTCGAGCCCCCTCTGAGTCAGGAAACATTTTCAGACCTATGGAAACTACTTCCTGAAAACAACGTTCTGTCCCCCTTGCCGTCCCAAGCAATGGATGATTTGATGCTGTCCCCGGACGATATTGAACAATGGTTCACTGAAGACCCAGGTCCAGATGAAGCTCCCAGAATGCCAGAGGCTGCTCCCCGCGTGGCCCCTGCACCAGCAGCTCCTACACCGGCGGCCCCTGCACCAGCCCCCTCCTGGCCCCTGTCATCTTCTGTCCCTTCCCAGAAAACCTACCAGGGCAGCTACGGTTTCCGTCTGGGCTTCTTGCATTCTGGGACAGCCAAGTCTGTGACTTGCACGTACTCCCCTGCCCTCAACAAGATGTTTTGCCAACTGGCCAAGACCTGCCCTGTGCAGCTGTGGGTTGATTCCACACCCCCGCCCGGCACCCGCGTCCGCGCCATGGCCATCTACAAGCAGTCACAGCACATGACGGAGGTTGTGAGGCGCTGCCCCCACCATGAGCGCTGCTCAGATAGCGATGGTCTGGCCCCTCCTCAGCATCTTATCCGAGTGGAAGGAAATTTGCGTGTGGAGTATTTGGATGACAGAAACACTTTTCGACATAGTGTGGTGGTGCCCTATGAGCCGCCTGAGGTTGGCTCTGACTGTACCACCATCCACTACAACTACATGTGTAACAGTTCCTGCATGGGCGGCATGAACCGGAGGCCCATCCTCACCATCATCACACTGGAAGACTCCAGTGGTAATCTACTGGGACGGAACAGCTTTGAGGTGCGTGTTTGTGCCTGTCCTGGGAGAGACCGGCGCACAGAGGAAGAGAATCTCCGCAAGAAAGGGGAGCCTCACCACGAGCTGCCCCCAGGGAGCACTAAGCGAGCACTGCCCAACAACACCAGCTCCTCTCCCCAGCCAAAGAAGAAACCACTGGATGGAGAATATTTCACCCTTCAGATCCGTGGGCGTGAGCGCTTCGAGATGTTCCGAGAGCTGAATGAGGCCTTGGAACTCAAGGATGCCCAGGCTGGGAAGGAGCCAGGGGGGAGCAGGGCTCACTCCAGCCACCTGAAGTCCAAAAAGGGTCAGTCTACCTCCCGCCATAAAAAACTCATGTTCAAGACAGAAGGGCCTGACTCAGACTGA';
       const t0 = performance.now();
-      const res = await fetch('/api/primers/design', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode: 'standard',
-          sequence: sample,
-          reaction: { monovalent_mM: 50, mg_mM: 1.5, dntp_mM: 0.2, primer_nM: 200, dmso_pct: 0 },
-          minLength: 18, maxLength: 24, minTm: 57, maxTm: 63, maxDeltaTm: 2.5,
-          minGc: 40, maxGc: 65, minAmplicon: 150, maxAmplicon: 450,
-          requireGcClamp3Prime: false, maxPolyX: 4, maxAnyDimerDg: -9, maxExtensibleDimerDg: -6, maxHairpinDg: -4.5,
-          maxResults: 20,
-        }),
+      const json = await designPrimersOfflineFirst({
+        mode: 'standard',
+        sequence: sample,
+        reaction: { monovalent_mM: 50, mg_mM: 1.5, dntp_mM: 0.2, primer_nM: 200, dmso_pct: 0 },
+        minLength: 18, maxLength: 24, minTm: 57, maxTm: 63, maxDeltaTm: 2.5,
+        minGc: 40, maxGc: 65, minAmplicon: 150, maxAmplicon: 450,
+        requireGcClamp3Prime: false, maxPolyX: 4, maxAnyDimerDg: -9, maxExtensibleDimerDg: -6, maxHairpinDg: -4.5,
+        maxResults: 20,
       });
-      const json = await res.json();
       const total = performance.now() - t0;
       setBenchResult({
         elapsedMs: Math.round(total * 10) / 10,

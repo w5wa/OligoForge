@@ -25,13 +25,20 @@ import { GenomeMap } from './components/GenomeMap';
 import { SequenceViewer } from './components/SequenceViewer';
 import { EnzymeInspectorTab } from './components/EnzymeInspectorTab';
 import { PrimerBuilderTab } from './components/PrimerBuilderTab';
+import { CpgIslandsTab } from './components/CpgIslandsTab';
 import { DimerAlignmentCard, HairpinCard } from './components/DimerAlignmentCard';
 import { DimersView } from './components/DimersView';
 import { SavedView } from './components/SavedView';
 import { RustBackendView } from './components/RustBackendView';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import {
+  designPrimersOfflineFirst,
+  fetchEnzymesOfflineFirst,
+} from './utils/engineClient';
 
 type AppTab = 'design' | 'dimers' | 'saved' | 'rust';
-type WorkspaceView = 'map' | 'sequence' | 'enzymes' | 'builder' | 'primers';
+type WorkspaceView = 'map' | 'sequence' | 'enzymes' | 'cpg' | 'builder' | 'primers';
 type SortKey = 'rank' | 'productSize' | 'deltaTm' | 'cross3' | 'score';
 
 const STORAGE_KEY = 'oligoforge.savedPrimers.v1';
@@ -56,6 +63,7 @@ const WORKSPACE_TABS: { id: WorkspaceView; label: string }[] = [
   { id: 'map', label: 'Map' },
   { id: 'sequence', label: 'Sequence' },
   { id: 'enzymes', label: 'Enzymes' },
+  { id: 'cpg', label: 'CpG Islands' },
   { id: 'builder', label: 'Primer Builder' },
   { id: 'primers', label: 'Primers' },
 ];
@@ -165,12 +173,9 @@ export default function App() {
   }, [savedRecords]);
 
   useEffect(() => {
-    fetch('/api/enzymes')
-      .then((r) => r.json())
-      .then((d) => {
-        if (Array.isArray(d.enzymes) && d.enzymes.length > 0) setEnzymes(d.enzymes);
-      })
-      .catch(() => {});
+    void fetchEnzymesOfflineFirst().then((list) => {
+      if (list.length > 0) setEnzymes(list);
+    });
   }, []);
 
   const runDesign = useCallback(async (overrideParams?: DesignParams) => {
@@ -178,18 +183,12 @@ export default function App() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/primers/design', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Primer design failed');
+      const json = await designPrimersOfflineFirst(payload);
       setResult(json as DesignResponse);
       const firstId = json.pairs?.[0]?.id ?? null;
       setSelectedPairId(firstId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to reach primer design backend.');
+      setError(err instanceof Error ? err.message : 'Primer design failed.');
     } finally {
       setLoading(false);
     }
@@ -380,18 +379,21 @@ export default function App() {
           })}
         </nav>
 
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('design');
-            void runDesign();
-          }}
-          disabled={loading}
-          className="px-4 py-2 text-xs font-medium text-white rounded-lg shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50 whitespace-nowrap shrink-0"
-          style={{ backgroundColor: palette.accent }}
-        >
-          {loading ? 'Designing…' : 'Find Primers'}
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton />
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('design');
+              void runDesign();
+            }}
+            disabled={loading}
+            className="px-4 py-2 text-xs font-medium text-white rounded-lg shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50 whitespace-nowrap shrink-0"
+            style={{ backgroundColor: palette.accent }}
+          >
+            {loading ? 'Designing…' : 'Find Primers'}
+          </button>
+        </div>
       </header>
 
       {/* Main Content */}
@@ -649,6 +651,7 @@ export default function App() {
                         : '—'
                     }
                     accent={palette.cpg}
+                    onClick={() => setWorkspaceView('cpg')}
                   />
                   <MetricTile
                     label="Selected Pair Score"
@@ -728,6 +731,17 @@ export default function App() {
                   setParams(next);
                   void runDesign(next);
                 }}
+                palette={palette}
+              />
+            )}
+
+            {/* CPG ISLANDS TAB: Detailed Breakdown, Obs/Exp Ratios & Methylation Notes */}
+            {workspaceView === 'cpg' && result && (
+              <CpgIslandsTab
+                analysis={result.analysis}
+                enzymes={enzymes}
+                mode={params.mode}
+                onSwitchToBisulphite={() => handleModeChange('bisulphite')}
                 palette={palette}
               />
             )}
@@ -1071,6 +1085,7 @@ export default function App() {
 
         {activeTab === 'rust' && <RustBackendView />}
       </main>
+      <OfflineIndicator />
     </div>
   );
 }
@@ -1081,15 +1096,17 @@ function MetricTile({
   unit,
   sub,
   accent,
+  onClick,
 }: {
   label: string;
   value: string;
   unit: string;
   sub: string;
   accent: string;
+  onClick?: () => void;
 }) {
-  return (
-    <div className="surface-card px-5 py-4">
+  const inner = (
+    <>
       <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{label}</div>
       <div className="mt-1.5 flex items-baseline gap-1.5">
         <span className="text-2xl font-semibold font-mono-tabular tracking-tight" style={{ color: accent }}>
@@ -1098,8 +1115,21 @@ function MetricTile({
         <span className="text-xs font-mono-tabular text-slate-400 dark:text-slate-500">{unit}</span>
       </div>
       <div className="mt-1 text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400 truncate">{sub}</div>
-    </div>
+    </>
   );
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="surface-card px-5 py-4 text-left w-full hover:border-[var(--accent)] transition-colors cursor-pointer"
+        title="View CpG island breakdown"
+      >
+        {inner}
+      </button>
+    );
+  }
+  return <div className="surface-card px-5 py-4">{inner}</div>;
 }
 
 function MixCell({ label, value }: { label: string; value: string }) {

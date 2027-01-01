@@ -35,7 +35,7 @@ const RAW_ENZYMES: RawEnzymeDef[] = [
   { name: 'BbeI', site: 'GGCGCC', cutDiagram: 'GGCGC^C', stickyEnd: "3' GCGC", overhangType: '3prime', clamp: 'GCG' },
   { name: 'BclI', site: 'TGATCA', cutDiagram: 'T^GATCA', stickyEnd: "5' GATC", overhangType: '5prime', clamp: 'GCG' },
   { name: 'BcnI', site: 'CCSGG', cutDiagram: 'CC^SGG', stickyEnd: "5' S (1 nt)", overhangType: '5prime', clamp: 'GCG', concreteSite: 'CCCGG' },
-  { name: 'BglI', site: 'GCCNNNNNGGC', cutDiagram: 'GCCNNNN^NGGC', stickyEnd: "3' NNN (3 nt)", overhangType: '3prime', clamp: 'GCG', concreteSite: 'GCCAAGCTTGGC' },
+  { name: 'BglI', site: 'GCCNNNNNGGC', cutDiagram: 'GCCNNNN^NGGC', stickyEnd: "3' NNN (3 nt)", overhangType: '3prime', clamp: 'GCG', concreteSite: 'GCCAAGCTGGC' },
   { name: 'BglII', site: 'AGATCT', cutDiagram: 'A^GATCT', stickyEnd: "5' GATC", overhangType: '5prime', clamp: 'GAA' },
   { name: 'BlnI', site: 'CCTAGG', cutDiagram: 'C^CTAGG', stickyEnd: "5' CTAG", overhangType: '5prime', clamp: 'GCG' },
   { name: 'BmeT110I', site: 'CYCGRG', cutDiagram: 'C^YCGRG', stickyEnd: "5' YCGR", overhangType: '5prime', clamp: 'GCG', concreteSite: 'CTCGAG' },

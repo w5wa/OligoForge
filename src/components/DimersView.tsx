@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ReactionConditions, StandaloneAnalysisResponse } from '../types/primer';
 import { DimerAlignmentCard, HairpinCard } from './DimerAlignmentCard';
 import { BufferSensitivityChart, MeltCurveChart } from './ThermoCharts';
+import { analyzePrimersOfflineFirst } from '../utils/engineClient';
 
 interface DimersViewProps {
   initialFwd: string;
@@ -31,13 +32,7 @@ export function DimersView({ initialFwd, initialRev, reaction, onChangeReaction 
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/primers/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ forward: fwd, reverse: rev, reaction }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Analysis failed');
+      const json = await analyzePrimersOfflineFirst(fwd, rev, reaction);
       setData(json);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to analyze primers');

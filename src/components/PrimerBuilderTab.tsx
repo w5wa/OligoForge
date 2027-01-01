@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy, ExternalLink, RotateCcw, RotateCw } from 'lucide-react';
 import type { ReactionConditions, RestrictionEnzyme, StandaloneAnalysisResponse } from '../types/primer';
+import { analyzePrimersOfflineFirst } from '../utils/engineClient';
 import {
   CODON_TABLE,
   estimateOligoMwDa,
@@ -66,12 +67,8 @@ export function PrimerBuilderTab({
     }
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch('/api/primers/analyze', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ forward: cleanSeq, reaction }),
-        });
-        if (res.ok) setThermo(await res.json());
+        const analyzed = await analyzePrimersOfflineFirst(cleanSeq, undefined, reaction);
+        setThermo(analyzed);
       } catch {
         // ignore transient errors
       }

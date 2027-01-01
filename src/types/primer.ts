@@ -151,6 +151,12 @@ export interface CpgIsland {
   gcPct: number;
   obsExp: number;
   cpgCount: number;
+  cCount: number;
+  gCount: number;
+  expectedCpg: number;
+  cpgDensityPer100bp: number;
+  nonCpgC: number;
+  passesTakaiJones: boolean;
 }
 
 export interface ExonAlignment {

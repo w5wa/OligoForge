@@ -143,8 +143,9 @@ export function scanRestrictionSites(
     const regex = new RegExp(`(?=(${pattern}))`, 'g');
     const positions: number[] = [];
     const cutPositions: number[] = [];
-    const topCutOffset = enzyme.cutDiagram.includes('(')
-      ? enzyme.site.length
+    const typeIisMatch = enzyme.cutDiagram.match(/\((\d+)\/(\d+)\)/);
+    const topCutOffset = typeIisMatch
+      ? enzyme.site.length + Number(typeIisMatch[1])
       : Math.max(0, enzyme.cutDiagram.indexOf('^'));
 
     let match: RegExpExecArray | null;

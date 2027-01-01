@@ -207,37 +207,73 @@ pub fn evaluate_dimer(a: &[u8], b: &[u8], require_3p_ext: bool) -> DimerResult {
         let overlap = end_a.saturating_sub(start_a);
         if overlap < 2 { continue; }
 
-        let (mut dg, mut matches, mut run_len) = (0.0, 0usize, 0usize);
+        let (mut seg_dg, mut seg_matches, mut total_matches) = (0.0_f64, 0usize, 0usize);
+        let (mut gap_len, mut best_seg_dg) = (0usize, 0.0_f64);
+        let (mut seg_start_b, mut seg_end_b) = (b'A', b'A');
+        let (mut seg_a3, mut seg_b3) = (false, false);
         let (mut a3_paired, mut b3_paired) = (false, false);
         let mut bonds = String::with_capacity(overlap);
+
+        let finalize = |sdg: f64, sm: usize, sb: u8, eb: u8, sa3: bool, sb3: bool, bdg: &mut f64| {
+            if sm >= 3 && (!require_3p_ext || sa3 || sb3) {
+                let init = (if sb == b'G' || sb == b'C' { 0.98 } else { 1.03 })
+                    + (if eb == b'G' || eb == b'C' { 0.98 } else { 1.03 });
+                let total = sdg + init;
+                if total < *bdg { *bdg = total; }
+            }
+        };
 
         for i in start_a..end_a {
             let j = (i as isize - shift) as usize;
             if is_wc_pair(a[i], b_rev[j]) {
                 bonds.push('|');
-                matches += 1;
-                run_len += 1;
+                total_matches += 1;
                 if i == a.len() - 1 { a3_paired = true; }
                 if j == 0 { b3_paired = true; }
-                if run_len >= 2 {
-                    dg += nn_params(a[i - 1], a[i]).2;
+                if seg_matches == 0 {
+                    seg_start_b = a[i];
+                    seg_matches = 1;
+                } else if gap_len == 0 {
+                    seg_dg += nn_params(a[i - 1], a[i]).2;
+                    seg_matches += 1;
+                } else if gap_len == 1 {
+                    seg_dg += 2.0;
+                    seg_matches += 1;
+                    gap_len = 0;
                 } else {
-                    dg += if a[i] == b'G' || a[i] == b'C' { -0.35 } else { -0.10 };
+                    finalize(seg_dg, seg_matches, seg_start_b, seg_end_b, seg_a3, seg_b3, &mut best_seg_dg);
+                    seg_dg = 0.0; seg_start_b = a[i]; seg_matches = 1; seg_a3 = false; seg_b3 = false; gap_len = 0;
                 }
+                seg_end_b = a[i];
+                if i == a.len() - 1 { seg_a3 = true; }
+                if j == 0 { seg_b3 = true; }
             } else {
                 bonds.push(' ');
-                if run_len > 0 { dg += 0.55; }
-                run_len = 0;
+                if seg_matches > 0 {
+                    gap_len += 1;
+                    if gap_len > 1 {
+                        finalize(seg_dg, seg_matches, seg_start_b, seg_end_b, seg_a3, seg_b3, &mut best_seg_dg);
+                        seg_dg = 0.0; seg_matches = 0; seg_a3 = false; seg_b3 = false; gap_len = 0;
+                    }
+                }
             }
         }
+        finalize(seg_dg, seg_matches, seg_start_b, seg_end_b, seg_a3, seg_b3, &mut best_seg_dg);
 
-        if matches < 3 { continue; }
+        if total_matches < 3 { continue; }
         if require_3p_ext && !a3_paired && !b3_paired { continue; }
+
+        let mut dg = best_seg_dg;
+        if require_3p_ext {
+            let a_can_ext = a3_paired && shift + len_b > len_a;
+            let b_can_ext = b3_paired && shift > 0;
+            if a_can_ext || b_can_ext { dg -= 0.4; }
+        }
 
         if dg < best_dg {
             best_dg = dg;
             best_shift = shift;
-            best_matches = matches;
+            best_matches = total_matches;
             best_overlap = overlap;
             best_bonds = bonds;
         }
@@ -284,7 +320,15 @@ pub fn detect_cpg_islands(seq: &[u8]) -> Vec<CpgIsland> {
     }
     if in_isl { spans.push((start, seq.len())); }
 
-    spans.into_par_iter().map(|(s, e)| {
+    let mut merged: Vec<(usize, usize)> = Vec::new();
+    for (s, e) in spans {
+        if let Some(last) = merged.last_mut() {
+            if s <= last.1 { last.1 = last.1.max(e); continue; }
+        }
+        merged.push((s, e));
+    }
+
+    merged.into_par_iter().map(|(s, e)| {
         let sub = &seq[s..e];
         let c = sub.iter().filter(|&&b| b == b'C').count();
         let g = sub.iter().filter(|&&b| b == b'G').count();
@@ -366,7 +410,14 @@ async fn analyze_handler(Json(req): Json<AnalyzeRequest>) -> Json<AnalyzeRespons
 struct SeqRequest { sequence: String }
 
 async fn cpg_handler(Json(req): Json<SeqRequest>) -> Json<Vec<oligoforge_engine::CpgIsland>> {
-    let clean: Vec<u8> = req.sequence.to_ascii_uppercase().into_bytes();
+    let clean: Vec<u8> = req
+        .sequence
+        .lines()
+        .filter(|l| !l.trim_start().starts_with('>'))
+        .flat_map(|l| l.bytes())
+        .map(|b| b.to_ascii_uppercase())
+        .filter(|b| matches!(b, b'A' | b'C' | b'G' | b'T' | b'N'))
+        .collect();
     Json(detect_cpg_islands(&clean))
 }
 

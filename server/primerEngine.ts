@@ -274,12 +274,44 @@ export function evaluateDimer(seqARaw: string, seqBRaw: string, require3PrimeExt
     const overlap = endA - startA;
     if (overlap < 2) continue;
 
-    let dg = 0;
+    // Score contiguous helices (and single-base internal mismatches) with SantaLucia (1998)
+    // initiation penalties (+0.98 GC, +1.03 AT) rather than artificially inflating weak alignments.
+    let segDg = 0;
     let totalMatches = 0;
     let runLen = 0;
     let a3Paired = false;
     let b3Paired = false;
     let bonds = '';
+    let bestSegDg = 0;
+    let segMatches = 0;
+    let prevMatchIdx = -1;
+    let gapLen = 0;
+    let segStartBase = '';
+    let segEndBase = '';
+    let segA3 = false;
+    let segB3 = false;
+
+    const finalizeSegment = () => {
+      if (segMatches >= 3) {
+        // Add SantaLucia (1998) terminal initiation penalties for both ends of the helix
+        const termInit =
+          ((segStartBase === 'G' || segStartBase === 'C') ? 0.98 : 1.03) +
+          ((segEndBase === 'G' || segEndBase === 'C') ? 0.98 : 1.03);
+        const totalSegDg = segDg + termInit;
+        if (!require3PrimeExtensible || segA3 || segB3) {
+          if (totalSegDg < bestSegDg) {
+            bestSegDg = totalSegDg;
+          }
+        }
+      }
+      segDg = 0;
+      segMatches = 0;
+      segStartBase = '';
+      segEndBase = '';
+      segA3 = false;
+      segB3 = false;
+      gapLen = 0;
+    };
 
     for (let i = startA; i < endA; i++) {
       const j = i - shift;
@@ -288,50 +320,86 @@ export function evaluateDimer(seqARaw: string, seqBRaw: string, require3PrimeExt
       if (isWatsonCrick(baseA, baseB)) {
         bonds += '|';
         totalMatches++;
-        runLen++;
         if (i === lenA - 1) a3Paired = true;
-        if (j === 0) b3Paired = true; // j=0 is 3' end of B since bRev is reversed B
-        if (runLen >= 2) {
+        if (j === 0) b3Paired = true;
+
+        if (segMatches === 0) {
+          segStartBase = baseA;
+          segMatches = 1;
+          runLen = 1;
+        } else if (gapLen === 0) {
           const di = a.slice(i - 1, i + 1);
-          dg += NN_DG37[di] ?? -1.0;
+          segDg += NN_DG37[di] ?? -1.2;
+          segMatches++;
+          runLen++;
+        } else if (gapLen === 1) {
+          // Single internal mismatch destabilization (~+2.0 kcal/mol)
+          segDg += 2.0;
+          segMatches++;
+          runLen = 1;
+          gapLen = 0;
         } else {
-          // initiation bonus penalty for starting a helix
-          dg += (baseA === 'G' || baseA === 'C') ? -0.35 : -0.1;
+          finalizeSegment();
+          segStartBase = baseA;
+          segMatches = 1;
+          runLen = 1;
         }
+        segEndBase = baseA;
+        prevMatchIdx = i;
+        if (i === lenA - 1) segA3 = true;
+        if (j === 0) segB3 = true;
       } else {
         bonds += ' ';
-        if (runLen > 0) {
-          dg += 0.55; // small destabilizing mismatch penalty between segments
+        if (segMatches > 0) {
+          gapLen++;
+          if (gapLen > 1) finalizeSegment();
         }
         runLen = 0;
       }
     }
+    if (prevMatchIdx >= 0) finalizeSegment();
+    void runLen;
 
-    // Penalize trailing internal mismatch penalty if nothing else paired
     if (totalMatches < 3) continue;
 
-    // For 3'-extensible mode, at least one 3' terminal base must be paired with ≥2 contiguous or strong run
+    let dg = bestSegDg;
     if (require3PrimeExtensible) {
       const a3Anchored = a3Paired && isWatsonCrick(a[lenA - 1], bRev[lenA - 1 - shift]);
       const b3Anchored = b3Paired && isWatsonCrick(a[shift], bRev[0]);
       if (!a3Anchored && !b3Anchored) continue;
-      // Add slight extra weight to contiguous 3' anchoring
-      if (a3Anchored && shift + lenB >= lenA) {
-        let tailRun = 0;
+
+      // Require a 3'-end Watson-Crick anchor to belong to the winning duplex segment
+      let tailRun = 0;
+      if (a3Anchored) {
         for (let k = endA - 1; k >= startA; k--) {
           if (isWatsonCrick(a[k], bRev[k - shift])) tailRun++;
           else break;
         }
-        if (tailRun >= 3) dg -= 0.4;
       }
-      if (b3Anchored && shift >= 0) {
-        let headRun = 0;
+      let headRun = 0;
+      if (b3Anchored) {
         for (let k = startA; k < endA; k++) {
           if (isWatsonCrick(a[k], bRev[k - shift])) headRun++;
           else break;
         }
-        if (headRun >= 3) dg -= 0.4;
       }
+      // Reward true template-overhanging polymerase extension (5' template base exists beyond 3' end)
+      const aCanExtend = a3Anchored && shift + lenB > lenA && tailRun >= 2;
+      const bCanExtend = b3Anchored && shift > 0 && headRun >= 2;
+      if (dg === 0 && (tailRun >= 2 || headRun >= 2)) {
+        // Evaluate short 2-bp 3' anchor directly
+        const anchorRun = Math.max(tailRun, headRun);
+        const startIdx = tailRun >= headRun ? endA - tailRun : startA;
+        let aDg = 0;
+        for (let k = startIdx; k < startIdx + anchorRun - 1; k++) {
+          aDg += NN_DG37[a.slice(k, k + 2)] ?? -1.2;
+        }
+        const tInit =
+          ((a[startIdx] === 'G' || a[startIdx] === 'C') ? 0.98 : 1.03) +
+          ((a[startIdx + anchorRun - 1] === 'G' || a[startIdx + anchorRun - 1] === 'C') ? 0.98 : 1.03);
+        dg = aDg + tInit;
+      }
+      if (aCanExtend || bCanExtend) dg -= 0.4;
     }
 
     if (dg < bestDg) {
@@ -408,13 +476,14 @@ export function evaluateHairpin(seqRaw: string): HairpinResult {
           const di = s5.slice(k, k + 2);
           dg += NN_DG37[di] ?? -1.2;
         }
-        // SantaLucia hairpin loop initiation penalty (37°C, kcal/mol)
+        // SantaLucia & Hicks (2004) DNA hairpin loop initiation penalties (37 °C, kcal/mol)
         const loopPenalties: Record<number, number> = {
-          3: 3.5, 4: 3.5, 5: 3.3, 6: 3.8, 7: 4.1, 8: 4.3, 9: 4.5, 10: 4.6, 11: 4.7, 12: 4.8,
+          3: 5.4, 4: 5.6, 5: 5.7, 6: 5.4, 7: 6.0, 8: 5.5, 9: 6.4, 10: 6.5, 11: 6.6, 12: 6.7,
         };
-        dg += loopPenalties[loopLen] ?? 4.9;
-        // Terminal AT penalty
+        dg += loopPenalties[loopLen] ?? 6.8;
+        // Terminal A-T closing penalties at both ends of the stem
         if (s5[stemLen - 1] === 'A' || s5[stemLen - 1] === 'T') dg += 0.5;
+        if (s5[0] === 'A' || s5[0] === 'T') dg += 0.5;
 
         if (dg < best.dg37) {
           best = {
@@ -497,24 +566,52 @@ export function detectCpgIslands(seq: string): CpgIsland[] {
     islands.push({ start, end: n });
   }
 
-  return islands.map((isl) => {
+  const merged: { start: number; end: number }[] = [];
+  for (const isl of islands) {
+    const prev = merged[merged.length - 1];
+    if (prev && isl.start <= prev.end) {
+      prev.end = Math.max(prev.end, isl.end);
+    } else {
+      merged.push({ ...isl });
+    }
+  }
+
+  return merged.map((isl) => {
     const sub = seq.slice(isl.start, isl.end);
     let c = 0;
     let g = 0;
     let cpg = 0;
+    let nonCpgC = 0;
     for (let j = 0; j < sub.length; j++) {
-      if (sub[j] === 'C') c++;
-      else if (sub[j] === 'G') g++;
-      if (j < sub.length - 1 && sub[j] === 'C' && sub[j + 1] === 'G') cpg++;
+      const ch = sub[j];
+      if (ch === 'C') {
+        c++;
+        if (j < sub.length - 1 && sub[j + 1] === 'G') {
+          cpg++;
+        } else {
+          nonCpgC++;
+        }
+      } else if (ch === 'G') {
+        g++;
+      }
     }
-    const expected = (c * g) / Math.max(1, sub.length);
+    const len = Math.max(1, sub.length);
+    const gcPct = ((c + g) / len) * 100;
+    const expected = (c * g) / len;
+    const obsExp = expected > 0 ? cpg / expected : 0;
     return {
       start: isl.start + 1,
       end: isl.end,
       length: isl.end - isl.start,
-      gcPct: round(((c + g) / Math.max(1, sub.length)) * 100, 1),
-      obsExp: round(expected > 0 ? cpg / expected : 0, 2),
+      gcPct: round(gcPct, 1),
+      obsExp: round(obsExp, 2),
       cpgCount: cpg,
+      cCount: c,
+      gCount: g,
+      expectedCpg: round(expected, 2),
+      cpgDensityPer100bp: round((cpg / len) * 100, 2),
+      nonCpgC,
+      passesTakaiJones: len >= 500 && gcPct >= 55 && obsExp >= 0.65,
     };
   });
 }
@@ -727,8 +824,8 @@ export function buildPrimerMetrics(
     for (let p = start; p <= end; p++) {
       if (opts.convertedCSites.has(p)) {
         convertedCCount++;
-        if (strand === 'F' && p >= end - 2) convertedC3Prime = true;
-        if (strand === 'R' && p <= start + 2) convertedC3Prime = true;
+        if (strand === 'F' && p >= end - 3) convertedC3Prime = true;
+        if (strand === 'R' && p <= start + 3) convertedC3Prime = true;
       }
     }
   }
@@ -784,7 +881,7 @@ export function buildPrimerMetrics(
 function buildInFrameOverhang(enzymeSite: string, start1Based: number, orfStart1Based: number | null, strand: 'F' | 'R', keepInFrame: boolean): string {
   const enz = RESTRICTION_ENZYMES.find((e) => e.name.toLowerCase() === enzymeSite.toLowerCase());
   const baseOverhang = enz ? enz.overhang : enzymeSite.toUpperCase().replace(/[^ACGT]/g, '');
-  if (!baseOverhang || !keepInFrame || !orfStart1Based || strand === 'R') {
+  if (!baseOverhang || !keepInFrame || !orfStart1Based || strand === 'R' || start1Based < orfStart1Based) {
     return baseOverhang;
   }
   const offset = (start1Based - orfStart1Based) % 3;
@@ -1050,7 +1147,7 @@ export function designPrimers(params: DesignParams): DesignResponse {
   const fwdPre: PreCand[] = [];
   const revPre: PreCand[] = [];
 
-  for (let start = targetStart; start <= targetEnd - params.minLength; start += maxStep) {
+  for (let start = targetStart; start <= targetEnd - params.minLength + 1; start += maxStep) {
     for (let len = params.minLength; len <= params.maxLength; len++) {
       const end = start + len - 1;
       if (end > targetEnd) continue;
@@ -1096,7 +1193,7 @@ export function designPrimers(params: DesignParams): DesignResponse {
     }
   }
 
-  for (let start = targetStart; start <= targetEnd - params.minLength; start += maxStep) {
+  for (let start = targetStart; start <= targetEnd - params.minLength + 1; start += maxStep) {
     for (let len = params.minLength; len <= params.maxLength; len++) {
       const end = start + len - 1;
       if (end > targetEnd) continue;
@@ -1215,6 +1312,7 @@ export function designPrimers(params: DesignParams): DesignResponse {
     const f = fItem.metrics;
     for (const rItem of topRev) {
       const r = rItem.metrics;
+      if (r.start <= f.end) continue;
       const productSize = r.end - f.start + 1;
       if (productSize < params.minAmplicon || productSize > params.maxAmplicon) continue;
 
@@ -1270,7 +1368,8 @@ export function designPrimers(params: DesignParams): DesignResponse {
         flags.push('Dual 3\' GC clamp');
       }
 
-      const inFrameVerified = primaryOrf !== null && params.keepInFrame && Boolean(params.fwdOverhang);
+      const inFrameVerified =
+        primaryOrf !== null && f.start >= primaryOrf && params.keepInFrame && Boolean(params.fwdOverhang);
       const frameNote = inFrameVerified
         ? `Adjusted to ORF +${analysis.orfs[0].frame} (ATG @${primaryOrf})`
         : undefined;
@@ -1360,7 +1459,9 @@ export function analyzeStandalonePrimers(
   const crossDimerAny = reverse ? evaluateDimer(cleanF, cleanR, false) : undefined;
   const crossDimer3Prime = reverse ? evaluateDimer(cleanF, cleanR, true) : undefined;
   const deltaTm = reverse ? round(Math.abs(forward.tm - reverse.tm), 2) : undefined;
-  const optimalTa = reverse ? round(Math.min(forward.tm, reverse.tm) - 4, 1) : round(forward.tm - 4, 1);
+  const optimalTa = reverse
+    ? Math.max(45, Math.min(72, round(Math.min(forward.tm, reverse.tm) - 4, 1)))
+    : Math.max(45, Math.min(72, round(forward.tm - 4, 1)));
 
   // Melt curve (sigmoidal two-state transition model around calculated Tm)
   const meltCurve: StandaloneAnalysisResponse['meltCurve'] = [];
