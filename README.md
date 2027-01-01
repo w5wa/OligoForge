@@ -2,6 +2,8 @@
 
 **OligoForge** is a PCR primer design, plasmid mapping, and molecular cloning workbench inspired by PerlPrimer and SnapGene. It runs as a full-stack web app, an installable offline Progressive Web App (PWA), and a standalone native desktop app for **Apple Silicon macOS (M1/M2/M3/M4)** and **Ubuntu ARM64**.
 
+It is built using the source of [**PerlPrimer**](https://perlprimer.sourceforge.net/download.html/) which is incooperate Primer3 codes in Perl language.
+
 ---
 
 ## Features
