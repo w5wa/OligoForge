@@ -1,0 +1,6 @@
+{
+  "name": "OligoForge",
+  "description": "Precision PCR primer design workbench with SantaLucia thermodynamics, von Ahsen salt corrections, CpG island mapping, bisulphite PCR, real-time QPCR intron-exon design, dimer analysis, and an exportable Rust backend crate.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

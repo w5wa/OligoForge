@@ -1,0 +1,139 @@
+import type { PcrMode } from '../types/primer';
+
+export interface SamplePreset {
+  id: string;
+  label: string;
+  mode: PcrMode;
+  description: string;
+  sequenceName: string;
+  sequence: string;
+  genomicSequence?: string;
+  suggestedParams: {
+    minLength?: number;
+    maxLength?: number;
+    minTm?: number;
+    maxTm?: number;
+    minGc?: number;
+    maxGc?: number;
+    minAmplicon?: number;
+    maxAmplicon?: number;
+    fwdOverhang?: string;
+    revOverhang?: string;
+    keepInFrame?: boolean;
+    requireSpanJunction?: boolean;
+    bisulphiteStrand?: 'sense' | 'antisense';
+    requireConverted3Prime?: boolean;
+    maxCpgInPrimer?: number;
+    seqSpacing?: number;
+  };
+}
+
+// Exons for realistic multi-exon QPCR demonstration (GT-AG splice sites in genomic DNA)
+const EXON1 =
+  'ATGGCGGAGCGAGAAAGCGAGATCATGAAGTTTGACCTGAACACCCTGCTGGAGAACCTGGACAACTACAAGAAGGCCCTGAACTTCCTGCAGACCATCGACAAGATGTTCCGCATCTACAAGGAGGGCCAGGTGGACTTCGAGAAGACCATCTTCACC';
+const INTRON1 =
+  'GTAAGTGCCTTCCTCTCTGAAGGCTTTCAGATGTCACCCTGACCTTAGGTGCTACTTTTGCTCCCTGGTTATGTCATGAAATTGTGTTTGCCTTCCACAGTGTATTGATCTATTGTGACCTCCTTTTCATTTTGTTAATTGATCTTTCTTTTTCTTTTCCTTAG';
+const EXON2 =
+  'GGTGACCTGGAGAGCATCAAGACCAAGATGAAGACCATCCTGCAGGAGGAGAACAACAACCTGGAGATCTCCGTCAACAAGGCCATCAACATCATCAAGACCGAGTTCACCAACCTGAAGCTGGAGAACATGAAGACCCTGATC';
+const INTRON2 =
+  'GTGAGTACATCTATTTGGTTGCTCTCTGATACTTGAAGGGTTGTTGTCTTCTTCATTCTGCAATCCTTTATGGTCTGAAGACTGTCCTTTTCTGCTTCTGCTTGCTATGATTCTTTGTCTGTTTTTATCTTCATGCTTTCTCCATTTGTCTCTCCCTCTCTTTATAG';
+const EXON3 =
+  'GACTACCAGGAGAAGATCACCATCATGTTCGACGAGACCAACGAGATCCTGAAGCAGGAGGAGGAGTTCGAGACCATCACCAAGTCCCTGGACAAGCTGAAGATCGAGCTGAACACCGTCAAGACCAAGCTGCAGGACATCTAA';
+
+// Balanced coding template (~52% GC) modeled on TP53 DNA-binding domain segment
+const TP53_LIKE_ORF =
+  'ATGGAGGAGCCGCAGTCAGATCCTAGCGTCGAGCCCCCTCTGAGTCAGGAAACATTTTCAGACCTATGGAAACTACTTCCTGAAAACAACGTTCTGTCCCCCTTGCCGTCCCAAGCAATGGATGATTTGATGCTGTCCCCGGACGATATTGAACAATGGTTCACTGAAGACCCAGGTCCAGATGAAGCTCCCAGAATGCCAGAGGCTGCTCCCCGCGTGGCCCCTGCACCAGCAGCTCCTACACCGGCGGCCCCTGCACCAGCCCCCTCCTGGCCCCTGTCATCTTCTGTCCCTTCCCAGAAAACCTACCAGGGCAGCTACGGTTTCCGTCTGGGCTTCTTGCATTCTGGGACAGCCAAGTCTGTGACTTGCACGTACTCCCCTGCCCTCAACAAGATGTTTTGCCAACTGGCCAAGACCTGCCCTGTGCAGCTGTGGGTTGATTCCACACCCCCGCCCGGCACCCGCGTCCGCGCCATGGCCATCTACAAGCAGTCACAGCACATGACGGAGGTTGTGAGGCGCTGCCCCCACCATGAGCGCTGCTCAGATAGCGATGGTCTGGCCCCTCCTCAGCATCTTATCCGAGTGGAAGGAAATTTGCGTGTGGAGTATTTGGATGACAGAAACACTTTTCGACATAGTGTGGTGGTGCCCTATGAGCCGCCTGAGGTTGGCTCTGACTGTACCACCATCCACTACAACTACATGTGTAACAGTTCCTGCATGGGCGGCATGAACCGGAGGCCCATCCTCACCATCATCACACTGGAAGACTCCAGTGGTAATCTACTGGGACGGAACAGCTTTGAGGTGCGTGTTTGTGCCTGTCCTGGGAGAGACCGGCGCACAGAGGAAGAGAATCTCCGCAAGAAAGGGGAGCCTCACCACGAGCTGCCCCCAGGGAGCACTAAGCGAGCACTGCCCAACAACACCAGCTCCTCTCCCCAGCCAAAGAAGAAACCACTGGATGGAGAATATTTCACCCTTCAGATCCGTGGGCGTGAGCGCTTCGAGATGTTCCGAGAGCTGAATGAGGCCTTGGAACTCAAGGATGCCCAGGCTGGGAAGGAGCCAGGGGGGAGCAGGGCTCACTCCAGCCACCTGAAGTCCAAAAAGGGTCAGTCTACCTCCCGCCATAAAAAACTCATGTTCAAGACAGAAGGGCCTGACTCAGACTGA';
+
+// Promoter sequence containing a genuine CpG island (>200 bp, GC >= 50%, Obs/Exp >= 0.6)
+// flanked by realistic CpG-free regions containing non-CpG cytosines (C->T) and Gs for Warnecke et al. (2002) primer design
+const MLH1_LIKE_PROMOTER =
+  'GGTAGAGTCTGGTAGGAGTGATGGACTGAAGGAGTTGCTGGATTGGGAGTGTCATGGAGTGGTGAGGAGACTGTGAAGGAGTGACTGGAGGTAGCTGAGTGGTCAGGTGGTAGGATGAGCTGTTGGAGTGAGTAGTCTGGTAGGGATGAGGAGCTGAGTGGTAGGTTGGAGTGGTCAGG' +
+  'CGCCGCGTGCGCGGAGCGCCGGACGCGTAGGCGCGGAGCGTCGAGGCGGCGCGAGCGCCGCGTGCGCGGAGCGGCGCGCGTCCGCGCGCGTCGGAGCGCCGCGCGCGTAGGCGCGGAGCGTCGAGGCGGCGCGAGCGCCGCGTGCGCGGAGCGGCGCGCGTCCGCGCGCGTCGGAGCGCCGCGCGCGTTACGCGC' +
+  'GGAGTAGTGCTGGAGGAGTCAGGTGGATGAGGAGGCTGTGAGGTGGACTTGAGGAGGAGTCATGGTAGGAGCTGGAGTAGGTTGGGAGTAGTGCTGGAGGAGTCAGGTGGATGAGGAGGCTGTGAGGTGGACTTGAGGAGGAGTCATGGTAGGAGCTGGAGTAGGTTGGGAGTCCAT';
+
+// Long coding template for Sanger sequencing walk demonstration
+const LONG_WALK_SEQ =
+  TP53_LIKE_ORF.slice(0, -3) +
+  'GCCCAGCAGCCCTCTGAGAACCATGCTGAAGGACCTGAACGAGCAGATCAAGACCCTGATGGAGGAGGAGAACGCCAAGCTGGAGTCCATGATCACCAAGGAGATCATCGAGGCCATCAAGTCCATGAAGGAGATCGAGGAGCAGATCAAGACCCTGATGGAAGAGATCAAGGCCCAGATGGAGTCCCAGATCACCAAGGAGATGATCGAGACCATCCTGTCCAAGAAGGAGATGCTGCTGGAGTCCCAGATCAAGTGA';
+
+export const SAMPLE_PRESETS: SamplePreset[] = [
+  {
+    id: 'tp53-standard',
+    label: 'TP53 exon/ORF (Standard PCR)',
+    mode: 'standard',
+    description: 'Human TP53 coding sequence fragment (1,062 bp) with frame +1 ATG start, ideal for standard PCR and restriction overhang cloning.',
+    sequenceName: 'Homo sapiens TP53 CDS fragment (NM_000546)',
+    sequence: TP53_LIKE_ORF,
+    suggestedParams: {
+      minLength: 18,
+      maxLength: 24,
+      minTm: 57,
+      maxTm: 63,
+      minGc: 40,
+      maxGc: 65,
+      minAmplicon: 150,
+      maxAmplicon: 450,
+      fwdOverhang: 'EcoRI',
+      revOverhang: 'BamHI',
+      keepInFrame: true,
+    },
+  },
+  {
+    id: 'qpcr-junction',
+    label: '3-Exon cDNA + gDNA (Real-Time QPCR)',
+    mode: 'realtime',
+    description: 'Paired cDNA (453 bp) and genomic DNA (789 bp) with two canonical GT-AG introns for automatic exon-exon junction mapping.',
+    sequenceName: 'Synthetic 3-Exon Transcript (cDNA)',
+    sequence: EXON1 + EXON2 + EXON3,
+    genomicSequence: EXON1 + INTRON1 + EXON2 + INTRON2 + EXON3,
+    suggestedParams: {
+      minLength: 18,
+      maxLength: 25,
+      minTm: 57,
+      maxTm: 64,
+      minGc: 35,
+      maxGc: 65,
+      minAmplicon: 85,
+      maxAmplicon: 220,
+      requireSpanJunction: true,
+    },
+  },
+  {
+    id: 'mlh1-bisulphite',
+    label: 'Promoter CpG Island (Bisulphite PCR)',
+    mode: 'bisulphite',
+    description: '551 bp promoter sequence harboring a Gardiner-Garden & Frommer CpG island flanked by non-CpG C-rich regions for Warnecke et al. (2002) design.',
+    sequenceName: 'Promoter CpG Island Target (Bisulphite)',
+    sequence: MLH1_LIKE_PROMOTER,
+    suggestedParams: {
+      minLength: 20,
+      maxLength: 30,
+      minTm: 48,
+      maxTm: 62,
+      minGc: 10,
+      maxGc: 55,
+      minAmplicon: 240,
+      maxAmplicon: 520,
+      bisulphiteStrand: 'sense',
+      requireConverted3Prime: true,
+      maxCpgInPrimer: 0,
+    },
+  },
+  {
+    id: 'long-sequencing',
+    label: 'Long Coding Template (Sequencing)',
+    mode: 'sequencing',
+    description: '1,329 bp transcript for Sanger primer walking with ~420 bp read spacing and balanced sequencing Tm.',
+    sequenceName: 'Extended Coding Construct (1.3 kb)',
+    sequence: LONG_WALK_SEQ,
+    suggestedParams: {
+      minLength: 18,
+      maxLength: 24,
+      minTm: 52,
+      maxTm: 60,
+      minGc: 40,
+      maxGc: 65,
+      seqSpacing: 420,
+    },
+  },
+];
