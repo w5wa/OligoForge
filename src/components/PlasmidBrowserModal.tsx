@@ -23,6 +23,16 @@ interface PlasmidBrowserModalProps {
   onSelectPlasmid: (plasmid: PlasmidRecord) => void;
 }
 
+function isSafeAddgeneUrl(url?: string): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && parsed.hostname === 'www.addgene.org';
+  } catch {
+    return false;
+  }
+}
+
 const FAMILY_TABS: { id: PlasmidFamily | 'all'; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'cloning', label: 'Core Cloning' },
@@ -259,11 +269,11 @@ export function PlasmidBrowserModal({
                       <h3 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug">
                         {p.name}
                       </h3>
-                      {p.sourceUrl && (
+                      {isSafeAddgeneUrl(p.sourceUrl) && (
                         <a
                           href={p.sourceUrl}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="text-slate-400 hover:text-[var(--accent)] shrink-0"
                           title="Open Addgene page"
                         >

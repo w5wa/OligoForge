@@ -36,6 +36,7 @@ import { DimerAlignmentCard, HairpinCard } from './components/DimerAlignmentCard
 import { DimersView } from './components/DimersView';
 import { SavedView } from './components/SavedView';
 import { RustBackendView } from './components/RustBackendView';
+import { AboutView } from './components/AboutView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { scanUniversalPrimers } from './utils/molecularBiology';
@@ -44,7 +45,7 @@ import {
   fetchEnzymesOfflineFirst,
 } from './utils/engineClient';
 
-type AppTab = 'design' | 'dimers' | 'saved' | 'rust';
+type AppTab = 'design' | 'dimers' | 'saved' | 'rust' | 'about';
 type WorkspaceView = 'map' | 'sequence' | 'enzymes' | 'cpg' | 'gel' | 'builder' | 'primers';
 type SortKey = 'rank' | 'productSize' | 'deltaTm' | 'cross3' | 'score';
 
@@ -369,7 +370,15 @@ export default function App() {
     const tsv = buildTsv();
     const csv = tsv
       .split('\n')
-      .map((line) => line.split('\t').map((cell) => `"${cell.replace(/"/g, '""')}"`).join(','))
+      .map((line) =>
+        line
+          .split('\t')
+          .map((cell) => {
+            const safe = /^[=+\-@\t\r]/.test(cell) ? `'${cell}` : cell;
+            return `"${safe.replace(/"/g, '""')}"`;
+          })
+          .join(',')
+      )
       .join('\n');
     downloadFile('oligoforge-primers.csv', csv, 'text/csv;charset=utf-8');
   };
@@ -403,6 +412,7 @@ export default function App() {
               { id: 'dimers', label: 'Dimers' },
               { id: 'saved', label: 'Saved' },
               { id: 'rust', label: 'Rust Engine' },
+              { id: 'about', label: 'About' },
             ] as const
           ).map((item) => {
             const active = activeTab === item.id;
@@ -1178,6 +1188,13 @@ export default function App() {
         )}
 
         {activeTab === 'rust' && <RustBackendView />}
+
+        {activeTab === 'about' && (
+          <AboutView
+            palette={palette}
+            onOpenPlasmids={() => setPlasmidModalOpen(true)}
+          />
+        )}
       </main>
       <PlasmidBrowserModal
         open={plasmidModalOpen}

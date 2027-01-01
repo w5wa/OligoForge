@@ -302,7 +302,7 @@ export function CpgIslandsTab({
       e.island.nonCpgC,
       'Pass',
       e.island.passesTakaiJones ? 'Pass' : 'No',
-      `"${e.summaryNote.replace(/"/g, '""')}"`,
+      `"${(/^[=+\-@\t\r]/.test(e.summaryNote) ? `'${e.summaryNote}` : e.summaryNote).replace(/"/g, '""')}"`,
     ]);
     const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });

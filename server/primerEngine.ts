@@ -1008,8 +1008,11 @@ export function designPrimers(params: DesignParams): DesignResponse {
     };
   }
 
-  const targetStart = Math.max(1, params.targetStart ?? 1);
-  const targetEnd = Math.min(template.length, params.targetEnd ?? template.length);
+  let targetStart = Math.max(1, params.targetStart ?? 1);
+  let targetEnd = Math.min(template.length, params.targetEnd ?? template.length);
+  if (targetStart > targetEnd) {
+    [targetStart, targetEnd] = [targetEnd, targetStart];
+  }
 
   const optTm = (params.minTm + params.maxTm) / 2;
   const optLen = (params.minLength + params.maxLength) / 2;

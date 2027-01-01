@@ -14,7 +14,21 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+app.disable('x-powered-by');
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  next();
+});
+app.use('/api', (_req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 app.use(express.json({ limit: '2mb' }));
+
+const ALLOWED_MODES = new Set<DesignParams['mode']>(['standard', 'realtime', 'bisulphite', 'sequencing']);
+const MAX_SEQUENCE_CHARS = 250_000;
+const MAX_GENOMIC_CHARS = 500_000;
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', engine: 'typescript-perlprimer', runtime: process.version });
@@ -28,9 +42,17 @@ app.post('/api/sequence/analyze', (req, res) => {
   try {
     const body = req.body ?? {};
     const sequence = typeof body.sequence === 'string' ? body.sequence : '';
-    const name = typeof body.name === 'string' ? body.name : 'Target sequence';
+    const name = typeof body.name === 'string' ? body.name.slice(0, 160) : 'Target sequence';
     const genomicSequence = typeof body.genomicSequence === 'string' ? body.genomicSequence : undefined;
-    const mode = body.mode ?? 'standard';
+    if (sequence.length > MAX_SEQUENCE_CHARS) {
+      res.status(400).json({ error: `Sequence exceeds ${MAX_SEQUENCE_CHARS.toLocaleString()} character limit.` });
+      return;
+    }
+    if (genomicSequence && genomicSequence.length > MAX_GENOMIC_CHARS) {
+      res.status(400).json({ error: `Genomic sequence exceeds ${MAX_GENOMIC_CHARS.toLocaleString()} character limit.` });
+      return;
+    }
+    const mode = ALLOWED_MODES.has(body.mode) ? body.mode : 'standard';
     const bisulphiteStrand = body.bisulphiteStrand === 'antisense' ? 'antisense' : 'sense';
     const junctions = Array.isArray(body.junctions) ? body.junctions.map(Number).filter(Number.isFinite) : [];
     const analysis = analyzeSequenceOnly(sequence, name, genomicSequence, junctions, mode, bisulphiteStrand);
@@ -47,12 +69,21 @@ app.post('/api/primers/design', (req, res) => {
       res.status(400).json({ error: 'Please provide a nucleotide sequence of at least 20 bp.' });
       return;
     }
+    if (body.sequence.length > MAX_SEQUENCE_CHARS) {
+      res.status(400).json({ error: `Sequence exceeds ${MAX_SEQUENCE_CHARS.toLocaleString()} character limit.` });
+      return;
+    }
+    if (typeof body.genomicSequence === 'string' && body.genomicSequence.length > MAX_GENOMIC_CHARS) {
+      res.status(400).json({ error: `Genomic sequence exceeds ${MAX_GENOMIC_CHARS.toLocaleString()} character limit.` });
+      return;
+    }
 
+    const safeMode: DesignParams['mode'] = body.mode && ALLOWED_MODES.has(body.mode) ? body.mode : 'standard';
     const params: DesignParams = {
-      mode: body.mode ?? 'standard',
+      mode: safeMode,
       sequence: body.sequence,
-      sequenceName: body.sequenceName ?? 'Target sequence',
-      genomicSequence: body.genomicSequence,
+      sequenceName: typeof body.sequenceName === 'string' ? body.sequenceName.slice(0, 160) : 'Target sequence',
+      genomicSequence: typeof body.genomicSequence === 'string' ? body.genomicSequence : undefined,
       reaction: {
         monovalent_mM: clampNum(body.reaction?.monovalent_mM, 0, 1000, 50),
         mg_mM: clampNum(body.reaction?.mg_mM, 0, 20, 1.5),
@@ -110,6 +141,10 @@ app.post('/api/primers/analyze', (req, res) => {
     const body = req.body ?? {};
     const forward = typeof body.forward === 'string' ? body.forward.trim() : '';
     const reverse = typeof body.reverse === 'string' ? body.reverse.trim() : undefined;
+    if (forward.length > 500 || (reverse && reverse.length > 500)) {
+      res.status(400).json({ error: 'Primer sequences must be 500 nucleotides or shorter.' });
+      return;
+    }
     if (forward.replace(/[^a-zA-Z]/g, '').length < 6) {
       res.status(400).json({ error: 'Forward primer must be at least 6 nucleotides.' });
       return;
@@ -219,7 +254,7 @@ async function fetchAllowlistedAddgene(
           total += value.byteLength;
           if (total > maxBytes) {
             await reader.cancel();
-            break;
+            return { ok: false, status: 413, text: '' };
           }
           chunks.push(value);
         }
@@ -273,7 +308,8 @@ function extractSequenceFromSnapGeneLines(linesData: unknown): string {
       .toUpperCase();
     chunks.push(topStrand);
   }
-  return chunks.join('');
+  const combined = chunks.join('');
+  return combined.length <= MAX_SEQUENCE_CHARS ? combined : '';
 }
 
 function extractFeaturesFromAddgeneJson(featuresData: unknown, maxLen: number): PlasmidRecord['features'] {

@@ -51,13 +51,16 @@ export function quickSantaLuciaTm(seq: string, reaction?: Partial<ReactionCondit
   const mg = reaction?.mg_mM ?? 1.5;
   const dntp = reaction?.dntp_mM ?? 0.2;
   const primerNm = reaction?.primer_nM ?? 200;
+  const dmso = reaction?.dmso_pct ?? 0;
   const freeMg = Math.max(0, mg - dntp);
-  const naEq_mM = mono + 120 * Math.sqrt(freeMg);
-  const naM = Math.max(1e-4, naEq_mM / 1000);
-  const dS_salt = dS + 0.368 * (s.length - 1) * Math.log(naM);
+  const naEq_mM = Math.max(1, mono + 120 * Math.sqrt(freeMg));
+  const naM = naEq_mM / 1000;
   const isSelfComp = s === reverseComplement(s);
-  const ct = (primerNm * 1e-9) / (isSelfComp ? 1 : 4);
-  const tm = (dH * 1000) / (dS_salt + 1.987 * Math.log(ct)) - 273.15;
+  if (isSelfComp) dS += -1.4;
+  const dS_salt = dS + 0.368 * (s.length - 1) * Math.log(naM);
+  const ct = Math.max(1e-12, primerNm * 1e-9) / (isSelfComp ? 1 : 4);
+  const tmNoDmso = (dH * 1000) / (dS_salt + 1.9872 * Math.log(ct)) - 273.15;
+  const tm = tmNoDmso - 0.75 * dmso;
   return Math.round(tm * 10) / 10;
 }
 
@@ -224,7 +227,12 @@ export function previewLigation(
   leftJunction: string;
   rightJunction: string;
 } | null {
-  const insert = insertRaw.toUpperCase().replace(/[^ACGTN]/g, '');
+  const insert = insertRaw
+    .split(/\r?\n/)
+    .filter((line) => !line.trim().startsWith('>'))
+    .join('')
+    .toUpperCase()
+    .replace(/[^ACGTN]/g, '');
   if (!insert.length || !fragments.length) return null;
   const backboneBp = fragments[0].sizeBp;
   return {
@@ -392,6 +400,15 @@ export function formatOligoOrderSheet(
   }
 
   return rows
-    .map((r) => (delimiter === ',' ? r.map(safeCsvCell).join(',') : r.map((c) => String(c).replace(/[\t\r\n]/g, ' ')).join('\t')))
+    .map((r) =>
+      delimiter === ','
+        ? r.map(safeCsvCell).join(',')
+        : r
+            .map((c) => {
+              const s = String(c ?? '').replace(/[\t\r\n]/g, ' ');
+              return /^[=+\-@]/.test(s) ? `'${s}` : s;
+            })
+            .join('\t')
+    )
     .join('\n');
 }

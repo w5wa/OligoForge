@@ -129,7 +129,7 @@ export function CircularPlasmidMap({
   const rPrimer = 122;
   const rUniv = 104;
 
-  const toDeg = (pos: number) => ((pos - 1) / len) * 360;
+  const toDeg = (pos: number) => ((Math.max(1, pos) - 1) / len) * 360;
 
   // Fallback to detected ORFs / CpG islands when no plasmid annotations are attached
   const effectiveFeatures = useMemo<PlasmidFeature[]>(() => {
@@ -255,10 +255,8 @@ export function CircularPlasmidMap({
             const [x1, y1] = polar(cx, cy, rFeatOuter + 2, cut.angle);
             const stagger = i % 2 === 0 ? 28 : 48;
             const [x2, y2] = polar(cx, cy, rFeatOuter + stagger, cut.angle);
-            const isRight = Math.sin(((cut.angle - 90 + 90) * Math.PI) / 180) >= 0;
             const rightSide = ((cut.angle % 360) + 360) % 360 <= 180;
             const lx = x2 + (rightSide ? 10 : -10);
-            void isRight;
             return (
               <g
                 key={`${cut.name}-${cut.pos}`}

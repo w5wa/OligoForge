@@ -3,12 +3,26 @@ import { ADDGENE_STARTER_PLASMIDS } from '../data/addgenePlasmids';
 
 const CACHE_KEY = 'oligoforge.plasmidCache.v1';
 
+function isValidPlasmidRecord(item: unknown): item is PlasmidRecord {
+  if (typeof item !== 'object' || item === null) return false;
+  const p = item as Record<string, unknown>;
+  return (
+    typeof p.id === 'string' &&
+    p.id.length > 0 &&
+    typeof p.name === 'string' &&
+    typeof p.sequence === 'string' &&
+    typeof p.lengthBp === 'number' &&
+    Number.isFinite(p.lengthBp) &&
+    Array.isArray(p.features)
+  );
+}
+
 export function loadCachedPlasmids(): PlasmidRecord[] {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as PlasmidRecord[]) : [];
+    return Array.isArray(parsed) ? parsed.filter(isValidPlasmidRecord) : [];
   } catch {
     return [];
   }

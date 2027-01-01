@@ -184,5 +184,6 @@ export function SavedView({ records, onDelete, onUpdateNotes, onInspectInDimers 
 }
 
 function csvCell(str: string): string {
-  return `"${str.replace(/"/g, '""')}"`;
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
 }

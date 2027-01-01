@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, Eye, EyeOff } from 'lucide-react';
 import type {
   PlasmidTopology,
@@ -52,6 +52,9 @@ export function GelAndDigestTab({
   preferredEnzyme1,
 }: GelAndDigestTabProps) {
   const [enzyme1, setEnzyme1] = useState<string>(preferredEnzyme1 || 'EcoRI');
+  useEffect(() => {
+    if (preferredEnzyme1) setEnzyme1(preferredEnzyme1);
+  }, [preferredEnzyme1]);
   const [enzyme2, setEnzyme2] = useState<string>('BamHI');
   const [agarosePct, setAgarosePct] = useState<number>(1.2);
   const [ladderId, setLadderId] = useState<string>('1kb-plus');
