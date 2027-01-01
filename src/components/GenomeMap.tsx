@@ -1,7 +1,16 @@
 import { useMemo, useState } from 'react';
-import type { PcrMode, PrimerPair, RestrictionEnzyme, SequenceAnalysis } from '../types/primer';
+import type {
+  PcrMode,
+  PlasmidFeature,
+  PlasmidTopology,
+  PrimerPair,
+  RestrictionEnzyme,
+  SequenceAnalysis,
+  UniversalPrimerMatch,
+} from '../types/primer';
 import { scanRestrictionSites } from '../utils/restrictionScanner';
 import type { ColorPalette } from '../utils/themePalettes';
+import { CircularPlasmidMap } from './CircularPlasmidMap';
 
 interface GenomeMapProps {
   analysis: SequenceAnalysis;
@@ -11,6 +20,13 @@ interface GenomeMapProps {
   mode: PcrMode;
   enzymes: RestrictionEnzyme[];
   palette: ColorPalette;
+  mapView?: PlasmidTopology;
+  onChangeMapView?: (view: PlasmidTopology) => void;
+  plasmidName?: string;
+  plasmidFeatures?: PlasmidFeature[];
+  universalMatches?: UniversalPrimerMatch[];
+  showUniversalOnMap?: boolean;
+  onPickEnzymeForDigest?: (enzymeName: string) => void;
 }
 
 export function GenomeMap({
@@ -21,9 +37,22 @@ export function GenomeMap({
   mode,
   enzymes,
   palette,
+  mapView,
+  onChangeMapView,
+  plasmidName,
+  plasmidFeatures = [],
+  universalMatches = [],
+  showUniversalOnMap = true,
+  onPickEnzymeForDigest,
 }: GenomeMapProps) {
   const [hoverPos, setHoverPos] = useState<number | null>(null);
   const [showEnzymes, setShowEnzymes] = useState(true);
+  const [localView, setLocalView] = useState<PlasmidTopology>('linear');
+  const activeView = mapView ?? localView;
+  const setActiveView = (v: PlasmidTopology) => {
+    setLocalView(v);
+    onChangeMapView?.(v);
+  };
   const len = Math.max(1, analysis.length);
   const svgWidth = 980;
   const padX = 44;
@@ -107,10 +136,24 @@ export function GenomeMap({
     <div className="surface-card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-3 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40">
         <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
-          <span className="font-semibold text-slate-900 dark:text-slate-100">Linear Map</span>
-          <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
+          <div className="flex items-center gap-0.5 p-0.5 bg-slate-200/70 dark:bg-slate-800 rounded-md">
+            {(['linear', 'circular'] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setActiveView(v)}
+                className={`px-2.5 py-1 text-[11px] font-medium rounded-sm capitalize transition-colors ${
+                  activeView === v
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
           <span className="font-mono-tabular">{analysis.length.toLocaleString()} bp</span>
-          {uniqueCutters.length > 0 && (
+          {uniqueCutters.length > 0 && activeView === 'linear' && (
             <>
               <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">·</span>
               <span style={{ color: palette.enzyme }}>{uniqueCutters.length} unique cutters labeled</span>
@@ -130,28 +173,45 @@ export function GenomeMap({
           )}
         </div>
 
-        <div className="flex items-center gap-4 text-[11px] font-mono-tabular">
-          <label className="inline-flex items-center gap-1.5 font-sans text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={showEnzymes}
-              onChange={(e) => setShowEnzymes(e.target.checked)}
-              className="rounded border-slate-300"
-            />
-            Enzymes
-          </label>
-          <span className="text-slate-500 dark:text-slate-400">
-            {hoverPos !== null ? (
-              <span className="text-slate-900 dark:text-slate-100 font-medium">
-                pos {hoverPos} bp · GC {hoveredGc?.toFixed(1)}%
-              </span>
-            ) : (
-              'Hover for coordinates'
-            )}
-          </span>
-        </div>
+        {activeView === 'linear' && (
+          <div className="flex items-center gap-4 text-[11px] font-mono-tabular">
+            <label className="inline-flex items-center gap-1.5 font-sans text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showEnzymes}
+                onChange={(e) => setShowEnzymes(e.target.checked)}
+                className="rounded border-slate-300"
+              />
+              Enzymes
+            </label>
+            <span className="text-slate-500 dark:text-slate-400">
+              {hoverPos !== null ? (
+                <span className="text-slate-900 dark:text-slate-100 font-medium">
+                  pos {hoverPos} bp · GC {hoveredGc?.toFixed(1)}%
+                </span>
+              ) : (
+                'Hover for coordinates'
+              )}
+            </span>
+          </div>
+        )}
       </div>
 
+      {activeView === 'circular' ? (
+        <CircularPlasmidMap
+          analysis={analysis}
+          plasmidName={plasmidName}
+          features={plasmidFeatures}
+          pairs={pairs}
+          selectedPairId={selectedPairId}
+          onSelectPair={onSelectPair}
+          enzymes={enzymes}
+          palette={palette}
+          universalMatches={universalMatches}
+          showUniversalOnMap={showUniversalOnMap}
+          onPickEnzymeForDigest={onPickEnzymeForDigest}
+        />
+      ) : (
       <div className="px-4 py-3 overflow-x-auto">
         <svg
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
@@ -404,6 +464,7 @@ export function GenomeMap({
           </g>
         </svg>
       </div>
+      )}
     </div>
   );
 }

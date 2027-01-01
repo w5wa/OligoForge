@@ -99,6 +99,14 @@ export default defineConfig(() => {
           return code
             .replace('transport.connect(createHMRHandler(handleMessage));', 'void 0;')
             .replace(
+              'else throw new SendBeforeConnectError("send was called before connect");',
+              'else return;'
+            )
+            .replace(
+              'else throw new SendBeforeConnectError("invoke was called before connect");',
+              'else return;'
+            )
+            .replace(
               'ws.send(JSON.stringify(data));',
               'if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(data));'
             );

@@ -7,7 +7,8 @@ import {
   designPrimers,
   RESTRICTION_ENZYMES,
 } from './server/primerEngine.js';
-import type { DesignParams, ReactionConditions } from './src/types/primer.js';
+import type { DesignParams, PlasmidRecord, ReactionConditions } from './src/types/primer.js';
+import { parseSequenceFile } from './src/utils/genbankParser.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -124,6 +125,371 @@ app.post('/api/primers/analyze', (req, res) => {
     res.json(result);
   } catch (err) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'Primer analysis failed' });
+  }
+});
+
+const ALLOWED_ADDGENE_HOSTS = new Set(['www.addgene.org', 'sequences.addgene.org']);
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_m, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code >= 32 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, (_m, n) => {
+      const code = Number(n);
+      return Number.isFinite(code) && code >= 32 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&nbsp;/g, ' ');
+}
+
+function stripTagsToText(raw: string): string {
+  return decodeHtmlEntities(
+    raw
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
+}
+
+function extractAddgeneField(html: string, labelPattern: string): string {
+  const re = new RegExp(
+    `<(?:div|span)[^>]*class="[^"]*field-label[^"]*"[^>]*>\\s*(?:${labelPattern})\\s*<\\/(?:div|span)>([\\s\\S]*?)<\\/(?:li|div\\s*class="field")>`,
+    'i'
+  );
+  const m = html.match(re);
+  if (!m) return '';
+  return stripTagsToText(m[1]).replace(/\s+/g, ' ').trim();
+}
+
+function extractAddgeneFieldStrict(html: string, labelPattern: string): string {
+  const re = new RegExp(
+    `<(?:div|span)[^>]*class="[^"]*field-label[^"]*"[^>]*>\\s*(?:${labelPattern})\\s*<\\/(?:div|span)>([\\s\\S]{0,900}?)<\\/li>`,
+    'i'
+  );
+  const m = html.match(re);
+  if (!m) return '';
+  return stripTagsToText(m[1]).replace(/\s+/g, ' ').trim();
+}
+
+function unescapeJsUnicode(raw: string): string {
+  return raw.replace(/\\u([0-9a-fA-F]{4})/g, (_m, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+
+async function fetchAllowlistedAddgene(
+  initialUrl: string,
+  headers: Record<string, string>,
+  maxBytes = 1_500_000
+): Promise<{ ok: boolean; status: number; text: string }> {
+  let currentUrl = initialUrl;
+  for (let hop = 0; hop < 3; hop++) {
+    const parsed = new URL(currentUrl);
+    if (parsed.protocol !== 'https:' || !ALLOWED_ADDGENE_HOSTS.has(parsed.hostname)) {
+      throw new Error('Blocked redirect outside allowlisted Addgene HTTPS hosts.');
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const resp = await fetch(parsed.toString(), {
+        headers,
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      if (resp.status >= 300 && resp.status < 400) {
+        const loc = resp.headers.get('location');
+        if (!loc) return { ok: false, status: resp.status, text: '' };
+        currentUrl = new URL(loc, parsed.toString()).toString();
+        continue;
+      }
+      const reader = resp.body?.getReader();
+      if (!reader) return { ok: resp.ok, status: resp.status, text: '' };
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          total += value.byteLength;
+          if (total > maxBytes) {
+            await reader.cancel();
+            break;
+          }
+          chunks.push(value);
+        }
+      }
+      const decoder = new TextDecoder('utf-8', { fatal: false });
+      const text = chunks.map((c) => decoder.decode(c, { stream: true })).join('') + decoder.decode();
+      return { ok: resp.ok, status: resp.status, text };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return { ok: false, status: 508, text: '' };
+}
+
+function mapAddgeneFeatureType(rawType: string, rawName: string): PlasmidRecord['features'][number]['type'] {
+  const t = rawType.toLowerCase();
+  const n = rawName.toLowerCase();
+  if (t.includes('promoter') || /\b(cmv|u6|t7|sp6|lac|cag|cbh|ef1|hpgk|pgk)\b/.test(n)) return 'promoter';
+  if (t.includes('rep_origin') || /\b(ori|puc|col ?e1|f1|sv40 ori)\b/.test(n)) return 'origin';
+  if (t.includes('terminator') || /poly ?a|bgh|wpre|terminat/.test(n)) return 'terminator';
+  if (t.includes('ltr') || /\b(ltr|itr)\b/.test(n)) return 'ltr';
+  if (/amp|kan|puro|neo|hygro|chlor|spec|zeo|blasti|resistance/.test(n)) return 'resistance';
+  if (/egfp|gfp|mcherry|yfp|rfp|tdtomato|venus|bfp|cfp|mscarlet/.test(n)) return 'reporter';
+  if (/grna|sgrna|scaffold|crispr/.test(n)) return 'grna';
+  if (/\bmcs\b|multiple cloning|polylinker/.test(n)) return 'mcs';
+  return 'cds';
+}
+
+function extractSequenceFromSnapGeneLines(linesData: unknown): string {
+  if (!Array.isArray(linesData)) return '';
+  const chunks: string[] = [];
+  for (const line of linesData) {
+    const content = typeof line === 'object' && line !== null && 'content' in line
+      ? String((line as { content?: unknown }).content ?? '')
+      : '';
+    if (!content) continue;
+    // In Addgene's public SnapGene SVG lines, DNA strands use single lowercase [acgtn] chars
+    // while amino acid translation rows use uppercase letters.
+    const matches = [...content.matchAll(/<text[^>]*\bx="([^"]*)"[^>]*\by="([^"]*)"[^>]*>([acgtn])<\/text>/g)];
+    if (!matches.length) continue;
+    let minY = Infinity;
+    for (const m of matches) {
+      const y = Number(m[2]);
+      if (Number.isFinite(y) && y < minY) minY = y;
+    }
+    const topStrand = matches
+      .filter((m) => Number(m[2]) === minY)
+      .sort((a, b) => Number(a[1]) - Number(b[1]))
+      .map((m) => m[3])
+      .join('')
+      .toUpperCase();
+    chunks.push(topStrand);
+  }
+  return chunks.join('');
+}
+
+function extractFeaturesFromAddgeneJson(featuresData: unknown, maxLen: number): PlasmidRecord['features'] {
+  if (typeof featuresData !== 'object' || featuresData === null) return [];
+  const rawList = (featuresData as { features?: unknown }).features;
+  if (!Array.isArray(rawList)) return [];
+  const out: PlasmidRecord['features'] = [];
+  for (const item of rawList.slice(0, 60)) {
+    if (typeof item !== 'object' || item === null) continue;
+    const f = item as {
+      name?: unknown;
+      type?: unknown;
+      rangeBegin?: unknown;
+      rangeEnd?: unknown;
+      direction?: unknown;
+    };
+    const start = Number(f.rangeBegin);
+    const end = Number(f.rangeEnd);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start <= 0 || end <= 0) continue;
+    const name = stripTagsToText(String(f.name ?? 'Feature')).slice(0, 60) || 'Feature';
+    const rawType = String(f.type ?? '');
+    const strand: 1 | -1 = String(f.direction ?? '').toLowerCase().includes('reverse') ? -1 : 1;
+    out.push({
+      name,
+      type: mapAddgeneFeatureType(rawType, name),
+      start: Math.min(Math.round(start), maxLen),
+      end: Math.min(Math.round(end), maxLen),
+      strand,
+    });
+  }
+  return out;
+}
+
+function extractAllowedSequenceAssetUrl(seqPageHtml: string, key: 'features' | 'sequence_lines' | 'genbank'): URL | null {
+  const re = new RegExp(`\\b${key}\\s*:\\s*["'](https:[^"']+)["']`, 'i');
+  const m = seqPageHtml.match(re);
+  if (!m) return null;
+  try {
+    const parsed = new URL(unescapeJsUnicode(m[1]));
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'sequences.addgene.org') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function inferPlasmidFamily(name: string, purpose: string): PlasmidRecord['family'] {
+  const haystack = `${name} ${purpose}`;
+  if (/crispr|cas9|grna|sgrna|cpf1|cas12|cas13/i.test(haystack)) return 'crispr';
+  if (/egfp|gfp|mcherry|yfp|rfp|tdtomato|venus|bfp|cfp|mscarlet|reporter/i.test(name)) return 'reporter';
+  if (/pspax2|pmd2|paav|packaging|envelope|vsv-?g|gag-?pol/i.test(haystack)) return 'packaging';
+  if (/^puc|^pet|^pcdna|cloning vector|empty backbone/i.test(haystack)) return 'cloning';
+  return 'custom';
+}
+
+app.get('/api/addgene/:id', async (req, res) => {
+  const rawId = String(req.params.id ?? '').trim();
+  if (!/^\d{1,7}$/.test(rawId)) {
+    res.status(400).json({ error: 'Addgene ID must be a numeric identifier (1–7 digits).' });
+    return;
+  }
+  const addgeneId = parseInt(rawId, 10);
+  const htmlHeaders = {
+    'User-Agent': 'OligoForge-PrimerWorkbench/1.0',
+    Accept: 'text/html,application/xhtml+xml',
+  };
+
+  try {
+    // 1. Fetch public Addgene plasmid HTML page (no API key needed)
+    const pageResp = await fetchAllowlistedAddgene(`https://www.addgene.org/${addgeneId}/`, htmlHeaders);
+    if (!pageResp.ok || !pageResp.text) {
+      res.status(pageResp.status === 404 ? 404 : 502).json({
+        error: `Addgene #${addgeneId} could not be fetched (HTTP ${pageResp.status}). You can download its .gb or .fasta file from addgene.org/${addgeneId}/ and import it offline.`,
+      });
+      return;
+    }
+
+    const html = pageResp.text;
+    const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const rawTitle = titleMatch ? stripTagsToText(titleMatch[1]) : `Addgene #${addgeneId}`;
+    const cleanName =
+      rawTitle
+        .replace(/^Addgene:\s*/i, '')
+        .replace(/\s*\|\s*Addgene.*$/i, '')
+        .trim()
+        .slice(0, 120) || `Addgene #${addgeneId}`;
+
+    const purpose =
+      extractAddgeneFieldStrict(html, 'Purpose') ||
+      extractAddgeneField(html, 'Purpose') ||
+      'Metadata retrieved from public Addgene HTML plasmid page.';
+    const depositor = extractAddgeneFieldStrict(html, 'Depositing Lab') || undefined;
+    const resistance =
+      extractAddgeneFieldStrict(html, 'Bacterial Resistance\\(s\\)|Bacterial Resistance') ||
+      'See Addgene record';
+    const mammalianSelection =
+      extractAddgeneFieldStrict(html, 'Selectable markers?|Mammalian Selection') || undefined;
+
+    const totalSizeRaw =
+      extractAddgeneFieldStrict(html, 'Total plasmid size\\s*\\(bp\\)|Total plasmid size') ||
+      extractAddgeneFieldStrict(html, 'Backbone size\\s*\\(bp\\)|Backbone size');
+    let lengthBp = 0;
+    const numSizeMatch = totalSizeRaw.match(/([\d,]{3,7})/);
+    if (numSizeMatch) {
+      lengthBp = parseInt(numSizeMatch[1].replace(/,/g, ''), 10);
+    } else {
+      const plainFallback = stripTagsToText(html);
+      const fallbackMatch = plainFallback.match(/(?:Total plasmid size|Backbone size|Vector size)[:\s]+([\d,]+)\s*bp/i);
+      if (fallbackMatch) lengthBp = parseInt(fallbackMatch[1].replace(/,/g, ''), 10);
+    }
+
+    // 2. Fetch public /sequences/ HTML page and extract full verified sequence + features
+    let fullSequence = '';
+    let fullFeatures: PlasmidRecord['features'] = [];
+    let fullTopology: PlasmidRecord['topology'] = 'circular';
+
+    try {
+      const seqListResp = await fetchAllowlistedAddgene(
+        `https://www.addgene.org/${addgeneId}/sequences/`,
+        htmlHeaders
+      );
+      if (seqListResp.ok && seqListResp.text) {
+        const verifiedSection = seqListResp.text.match(/id="addgene-full"[\s\S]*?<\/section>/i)?.[0] ?? '';
+        const seqIdMatch =
+          verifiedSection.match(/\/browse\/sequence\/(\d{1,8})\//) ??
+          seqListResp.text.match(/\/browse\/sequence\/(\d{1,8})\//);
+
+        if (seqIdMatch && /^\d{1,8}$/.test(seqIdMatch[1])) {
+          const seqPageResp = await fetchAllowlistedAddgene(
+            `https://www.addgene.org/browse/sequence/${seqIdMatch[1]}/`,
+            htmlHeaders
+          );
+          if (seqPageResp.ok && seqPageResp.text) {
+            const seqLinesUrl = extractAllowedSequenceAssetUrl(seqPageResp.text, 'sequence_lines');
+            const featuresUrl = extractAllowedSequenceAssetUrl(seqPageResp.text, 'features');
+            const gbkUrl = extractAllowedSequenceAssetUrl(seqPageResp.text, 'genbank');
+
+            // First try direct .gbk if present on sequences.addgene.org
+            if (gbkUrl && gbkUrl.pathname.toLowerCase().endsWith('.gbk')) {
+              const gbkResp = await fetchAllowlistedAddgene(
+                gbkUrl.toString(),
+                { 'User-Agent': 'OligoForge-PrimerWorkbench/1.0', Accept: 'text/plain,*/*' },
+                2_000_000
+              );
+              if (gbkResp.ok && gbkResp.text && /^LOCUS\s+/m.test(gbkResp.text)) {
+                const parsed = parseSequenceFile(`addgene-${addgeneId}.gbk`, gbkResp.text);
+                fullSequence = parsed.sequence;
+                fullFeatures = parsed.features;
+                fullTopology = parsed.topology;
+              }
+            }
+
+            // Otherwise extract exact nucleotides and features from Addgene's public HTML viewer data
+            if (fullSequence.length < 20 && seqLinesUrl && seqLinesUrl.pathname.toLowerCase().endsWith('.json')) {
+              const linesResp = await fetchAllowlistedAddgene(
+                seqLinesUrl.toString(),
+                { 'User-Agent': 'OligoForge-PrimerWorkbench/1.0', Accept: 'application/json' },
+                20_000_000
+              );
+              if (linesResp.ok && linesResp.text) {
+                const linesJson = JSON.parse(linesResp.text);
+                fullSequence = extractSequenceFromSnapGeneLines(linesJson);
+              }
+            }
+
+            if (fullSequence.length >= 20 && fullFeatures.length === 0 && featuresUrl && featuresUrl.pathname.toLowerCase().endsWith('.json')) {
+              const featResp = await fetchAllowlistedAddgene(
+                featuresUrl.toString(),
+                { 'User-Agent': 'OligoForge-PrimerWorkbench/1.0', Accept: 'application/json' },
+                20_000_000
+              );
+              if (featResp.ok && featResp.text) {
+                const featJson = JSON.parse(featResp.text);
+                fullFeatures = extractFeaturesFromAddgeneJson(featJson, fullSequence.length);
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // Keep HTML metadata if sequence subpage or asset JSON is unavailable
+    }
+
+    const hasFullSeq = fullSequence.length >= 20;
+    const family = inferPlasmidFamily(cleanName, purpose);
+    const plasmid: PlasmidRecord = {
+      id: `addgene-${addgeneId}`,
+      addgeneId,
+      name: cleanName,
+      family,
+      topology: fullTopology,
+      lengthBp: hasFullSeq ? fullSequence.length : (Number.isFinite(lengthBp) ? lengthBp : 0),
+      bacterialResistance: resistance.slice(0, 80),
+      mammalianSelection: mammalianSelection?.slice(0, 60),
+      purpose: purpose.slice(0, 260),
+      depositor: depositor?.slice(0, 80),
+      sequence: hasFullSeq ? fullSequence : '',
+      sequenceVerified: hasFullSeq,
+      features: hasFullSeq ? fullFeatures : [],
+      source: 'addgene-live',
+      cachedAt: new Date().toISOString(),
+      sourceUrl: `https://www.addgene.org/${addgeneId}/`,
+    };
+
+    res.json({
+      plasmid,
+      message: hasFullSeq
+        ? `Fetched Addgene #${addgeneId} (${plasmid.lengthBp.toLocaleString()} bp, ${plasmid.features.length} features) from public HTML and cached offline.`
+        : `Retrieved Addgene #${addgeneId} metadata from public HTML and cached it offline. Attach its .gb/.fasta file from addgene.org/${addgeneId}/ to inspect the full sequence.`,
+    });
+  } catch (err) {
+    res.status(502).json({
+      error: err instanceof Error
+        ? `Unable to reach Addgene (${err.name === 'AbortError' ? 'timeout' : err.message}). Use a cached plasmid or import .gb/.fasta.`
+        : 'Unable to reach Addgene right now.',
+    });
   }
 });
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Download, Search, Trash2 } from 'lucide-react';
 import type { PcrMode, SavedPrimerRecord } from '../types/primer';
+import { OligoOrderExport } from './OligoOrderExport';
 
 interface SavedViewProps {
   records: SavedPrimerRecord[];
@@ -59,15 +60,18 @@ export function SavedView({ records, onDelete, onUpdateNotes, onInspectInDimers 
             Stored locally in this browser · {records.length} saved {records.length === 1 ? 'pair' : 'pairs'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={exportCsv}
-          disabled={filtered.length === 0}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-800 dark:text-slate-100 rounded-md whitespace-nowrap shrink-0 transition-colors"
-        >
-          <Download className="w-3.5 h-3.5" />
-          Export CSV
-        </button>
+        <div className="flex items-center gap-2">
+          <OligoOrderExport savedRecords={filtered} label="Order Sheet" />
+          <button
+            type="button"
+            onClick={exportCsv}
+            disabled={filtered.length === 0}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-800 dark:text-slate-100 rounded-md whitespace-nowrap shrink-0 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export CSV
+          </button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">

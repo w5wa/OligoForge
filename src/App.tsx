@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Disc,
   Download,
   ExternalLink,
   Upload,
@@ -12,6 +13,8 @@ import type {
   DesignParams,
   DesignResponse,
   PcrMode,
+  PlasmidRecord,
+  PlasmidTopology,
   PrimerPair,
   ReactionConditions,
   RestrictionEnzyme,
@@ -26,19 +29,23 @@ import { SequenceViewer } from './components/SequenceViewer';
 import { EnzymeInspectorTab } from './components/EnzymeInspectorTab';
 import { PrimerBuilderTab } from './components/PrimerBuilderTab';
 import { CpgIslandsTab } from './components/CpgIslandsTab';
+import { GelAndDigestTab } from './components/GelAndDigestTab';
+import { PlasmidBrowserModal } from './components/PlasmidBrowserModal';
+import { OligoOrderExport } from './components/OligoOrderExport';
 import { DimerAlignmentCard, HairpinCard } from './components/DimerAlignmentCard';
 import { DimersView } from './components/DimersView';
 import { SavedView } from './components/SavedView';
 import { RustBackendView } from './components/RustBackendView';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { scanUniversalPrimers } from './utils/molecularBiology';
 import {
   designPrimersOfflineFirst,
   fetchEnzymesOfflineFirst,
 } from './utils/engineClient';
 
 type AppTab = 'design' | 'dimers' | 'saved' | 'rust';
-type WorkspaceView = 'map' | 'sequence' | 'enzymes' | 'cpg' | 'builder' | 'primers';
+type WorkspaceView = 'map' | 'sequence' | 'enzymes' | 'cpg' | 'gel' | 'builder' | 'primers';
 type SortKey = 'rank' | 'productSize' | 'deltaTm' | 'cross3' | 'score';
 
 const STORAGE_KEY = 'oligoforge.savedPrimers.v1';
@@ -64,6 +71,7 @@ const WORKSPACE_TABS: { id: WorkspaceView; label: string }[] = [
   { id: 'sequence', label: 'Sequence' },
   { id: 'enzymes', label: 'Enzymes' },
   { id: 'cpg', label: 'CpG Islands' },
+  { id: 'gel', label: 'Gel & Digest' },
   { id: 'builder', label: 'Primer Builder' },
   { id: 'primers', label: 'Primers' },
 ];
@@ -137,6 +145,13 @@ export default function App() {
   const [dimerPrefill, setDimerPrefill] = useState({ fwd: '', rev: '' });
   const [mixRxns, setMixRxns] = useState(10);
   const [mixVol, setMixVol] = useState(25);
+  const [plasmidModalOpen, setPlasmidModalOpen] = useState(false);
+  const [activePlasmid, setActivePlasmid] = useState<PlasmidRecord | null>(null);
+  const [mapView, setMapView] = useState<PlasmidTopology>('linear');
+  const [topology, setTopology] = useState<PlasmidTopology>('linear');
+  const [univMaxMm, setUnivMaxMm] = useState<number>(1);
+  const [showUniversalOnMap, setShowUniversalOnMap] = useState(true);
+  const [preferredDigestEnzyme, setPreferredDigestEnzyme] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [savedRecords, setSavedRecords] = useState<SavedPrimerRecord[]>(() => {
@@ -202,6 +217,9 @@ export default function App() {
   const handleModeChange = (mode: PcrMode) => {
     const preset = SAMPLE_PRESETS.find((p) => p.mode === mode) ?? INITIAL_PRESET;
     setSelectedPresetId(preset.id);
+    setActivePlasmid(null);
+    setTopology('linear');
+    setMapView('linear');
     const next = buildDefaultParams(mode);
     setParams(next);
     void runDesign(next);
@@ -211,11 +229,32 @@ export default function App() {
     const preset = SAMPLE_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
     setSelectedPresetId(preset.id);
+    setActivePlasmid(null);
+    setTopology('linear');
+    setMapView('linear');
     const next: DesignParams = {
       ...buildDefaultParams(preset.mode),
       sequence: preset.sequence,
       sequenceName: preset.sequenceName,
       genomicSequence: preset.genomicSequence ?? '',
+    };
+    setParams(next);
+    void runDesign(next);
+  };
+
+  const handleLoadPlasmid = (plasmid: PlasmidRecord) => {
+    setActivePlasmid(plasmid);
+    setTopology(plasmid.topology);
+    setMapView(plasmid.topology);
+    setWorkspaceView('map');
+    const next: DesignParams = {
+      ...buildDefaultParams('standard'),
+      sequence: plasmid.sequence,
+      sequenceName: plasmid.addgeneId ? `${plasmid.name} (Addgene #${plasmid.addgeneId})` : plasmid.name,
+      genomicSequence: '',
+      fwdOverhang: '',
+      revOverhang: '',
+      maxAmplicon: Math.min(2000, Math.max(250, Math.round(plasmid.lengthBp * 0.25))),
     };
     setParams(next);
     void runDesign(next);
@@ -255,6 +294,11 @@ export default function App() {
     if (!result?.pairs.length) return null;
     return result.pairs.find((p) => p.id === selectedPairId) ?? result.pairs[0];
   }, [result, selectedPairId]);
+
+  const universalMatches = useMemo(() => {
+    if (!result?.analysis.cleanSequence) return [];
+    return scanUniversalPrimers(result.analysis.cleanSequence, univMaxMm, params.reaction, topology);
+  }, [result?.analysis.cleanSequence, univMaxMm, params.reaction, topology]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortAsc(!sortAsc);
@@ -498,6 +542,15 @@ export default function App() {
                 />
                 <button
                   type="button"
+                  onClick={() => setPlasmidModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg whitespace-nowrap shrink-0 transition-colors"
+                  title="Browse Addgene plasmids, look up by ID, or import GenBank/FASTA"
+                >
+                  <Disc className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  {activePlasmid ? activePlasmid.name.slice(0, 14) : 'Plasmids'}
+                </button>
+                <button
+                  type="button"
                   onClick={() => fileInputRef.current?.click()}
                   className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-lg whitespace-nowrap shrink-0 transition-colors"
                 >
@@ -698,6 +751,16 @@ export default function App() {
                     mode={params.mode}
                     enzymes={enzymes}
                     palette={palette}
+                    mapView={mapView}
+                    onChangeMapView={setMapView}
+                    plasmidName={activePlasmid?.name ?? result.analysis.name}
+                    plasmidFeatures={activePlasmid?.features ?? []}
+                    universalMatches={universalMatches}
+                    showUniversalOnMap={showUniversalOnMap}
+                    onPickEnzymeForDigest={(enz) => {
+                      setPreferredDigestEnzyme(enz);
+                      setWorkspaceView('gel');
+                    }}
                   />
                 )}
               </>
@@ -743,6 +806,30 @@ export default function App() {
                 mode={params.mode}
                 onSwitchToBisulphite={() => handleModeChange('bisulphite')}
                 palette={palette}
+              />
+            )}
+
+            {/* GEL & DIGEST TAB: Virtual Agarose Gel + In-Silico Digest + Universal Sequencing Primers */}
+            {workspaceView === 'gel' && result && (
+              <GelAndDigestTab
+                analysis={result.analysis}
+                topology={topology}
+                onChangeTopology={setTopology}
+                enzymes={enzymes}
+                pairs={sortedPairs}
+                selectedPairId={selectedPair?.id ?? null}
+                reaction={params.reaction}
+                palette={palette}
+                universalMatches={universalMatches}
+                maxMismatches={univMaxMm}
+                onChangeMaxMismatches={setUnivMaxMm}
+                showUniversalOnMap={showUniversalOnMap}
+                onToggleUniversalOnMap={() => setShowUniversalOnMap((v) => !v)}
+                onSendToDimers={(fwd, rev) => {
+                  setDimerPrefill({ fwd, rev });
+                  setActiveTab('dimers');
+                }}
+                preferredEnzyme1={preferredDigestEnzyme}
               />
             )}
 
@@ -793,6 +880,13 @@ export default function App() {
                         <Download className="w-3 h-3" />
                         CSV
                       </button>
+                      <OligoOrderExport
+                        pairs={sortedPairs.map((p) => ({
+                          namePrefix: `${(result?.analysis.name ?? 'Oligo').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 18)}_P${p.rank}`,
+                          pair: p,
+                        }))}
+                        label="Order Sheet"
+                      />
                       <button
                         type="button"
                         onClick={exportFasta}
@@ -1085,6 +1179,12 @@ export default function App() {
 
         {activeTab === 'rust' && <RustBackendView />}
       </main>
+      <PlasmidBrowserModal
+        open={plasmidModalOpen}
+        onClose={() => setPlasmidModalOpen(false)}
+        activePlasmidId={activePlasmid?.id ?? null}
+        onSelectPlasmid={handleLoadPlasmid}
+      />
       <OfflineIndicator />
     </div>
   );

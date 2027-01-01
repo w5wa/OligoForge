@@ -21,6 +21,78 @@ export interface RestrictionEnzyme {
   buffer?: string;
 }
 
+export type PlasmidFamily = 'cloning' | 'crispr' | 'packaging' | 'reporter' | 'custom';
+export type PlasmidTopology = 'circular' | 'linear';
+export type PlasmidFeatureType =
+  | 'promoter'
+  | 'cds'
+  | 'reporter'
+  | 'resistance'
+  | 'origin'
+  | 'grna'
+  | 'terminator'
+  | 'mcs'
+  | 'ltr';
+
+export interface PlasmidFeature {
+  name: string;
+  type: PlasmidFeatureType;
+  start: number; // 1-based inclusive
+  end: number;   // 1-based inclusive
+  strand: 1 | -1;
+  note?: string;
+}
+
+export interface PlasmidRecord {
+  id: string;
+  addgeneId?: number;
+  name: string;
+  family: PlasmidFamily;
+  topology: PlasmidTopology;
+  lengthBp: number;
+  bacterialResistance: string;
+  mammalianSelection?: string;
+  purpose: string;
+  depositor?: string;
+  sequence: string;
+  sequenceVerified: boolean;
+  features: PlasmidFeature[];
+  source: 'catalog' | 'addgene-live' | 'genbank-import';
+  cachedAt?: string;
+  sourceUrl?: string;
+}
+
+export interface DigestFragment {
+  index: number;
+  sizeBp: number;
+  start: number;
+  end: number;
+  leftEnzyme: string;
+  rightEnzyme: string;
+  leftOverhang: string;
+  rightOverhang: string;
+  wrapsOrigin: boolean;
+}
+
+export interface UniversalPrimerDef {
+  id: string;
+  name: string;
+  direction: 'forward' | 'reverse';
+  sequence: string;
+  targetNote: string;
+}
+
+export interface UniversalPrimerMatch {
+  primer: UniversalPrimerDef;
+  strand: 1 | -1;
+  start: number;
+  end: number;
+  mismatches: number;
+  mismatchPositions: number[]; // 1-based within primer
+  tm: number;
+  matchedSeq: string;
+}
+
 export interface DesignParams {
   mode: PcrMode;
   sequence: string;
@@ -91,18 +163,18 @@ export interface PrimerMetrics {
   fullSeqWithOverhang: string;
   overhangAdded: string;
   length: number;
-  start: number; // 1-based on template
-  end: number;   // 1-based inclusive
+  start: number;
+  end: number;
   strand: 'F' | 'R';
   tm: number;
   tmWallace: number;
   tmBasic: number;
   tmNoDmso: number;
   gcPct: number;
-  dH: number; // kcal/mol
-  dS: number; // cal/(mol*K)
-  dG37: number; // kcal/mol
-  endStabilityDg: number; // last 5 bp 3' end ΔG37
+  dH: number;
+  dS: number;
+  dG37: number;
+  endStabilityDg: number;
   gcClamp3Prime: boolean;
   cpgCount: number;
   convertedC3Prime: boolean;
@@ -137,16 +209,16 @@ export interface PrimerPair {
 }
 
 export interface OrfFeature {
-  start: number; // 1-based
-  end: number;   // 1-based
+  start: number;
+  end: number;
   frame: 1 | 2 | 3;
   lengthBp: number;
   lengthAa: number;
 }
 
 export interface CpgIsland {
-  start: number; // 1-based
-  end: number;   // 1-based
+  start: number;
+  end: number;
   length: number;
   gcPct: number;
   obsExp: number;
@@ -209,21 +281,9 @@ export interface StandaloneAnalysisResponse {
   optimalTa?: number;
   naEq_mM: number;
   freeMg_mM: number;
-  meltCurve: {
-    temp: number;
-    fwdFraction: number;
-    revFraction?: number;
-  }[];
-  mgSensitivity: {
-    mg: number;
-    fwdTm: number;
-    revTm?: number;
-  }[];
-  dmsoSensitivity: {
-    dmso: number;
-    fwdTm: number;
-    revTm?: number;
-  }[];
+  meltCurve: { temp: number; fwdFraction: number; revFraction?: number }[];
+  mgSensitivity: { mg: number; fwdTm: number; revTm?: number }[];
+  dmsoSensitivity: { dmso: number; fwdTm: number; revTm?: number }[];
   elapsedMs: number;
 }
 
