@@ -75,6 +75,20 @@ export async function lookupAddgeneById(rawId: string): Promise<AddgeneLookupRes
   const cachedMatch = loadCachedPlasmids().find((p) => p.addgeneId === numericId);
   const starterMatch = ADDGENE_STARTER_PLASMIDS.find((p) => p.addgeneId === numericId);
 
+  if (import.meta.env.VITE_STATIC_HOST === 'true') {
+    if (cachedMatch) {
+      return { record: cachedMatch, status: 'cached', message: `Loaded Addgene #${numericId} from local cache.` };
+    }
+    if (starterMatch) {
+      return { record: starterMatch, status: 'starter', message: `Loaded bundled Addgene #${numericId}.` };
+    }
+    return {
+      record: null,
+      status: 'offline-miss',
+      message: `Live Addgene lookup requires the server. Download a .gb / .fasta file from Addgene and import it below.`,
+    };
+  }
+
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     if (cachedMatch) {
       return { record: cachedMatch, status: 'cached', message: `Offline mode — loaded Addgene #${numericId} from local cache.` };

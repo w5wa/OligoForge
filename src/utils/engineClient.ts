@@ -26,6 +26,7 @@ function isStandaloneDesktopRuntime(): boolean {
 }
 
 function shouldPreferLocalEngine(): boolean {
+  if (import.meta.env.VITE_STATIC_HOST === 'true') return true;
   if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
   if (isStandaloneDesktopRuntime()) return true;
   return false;

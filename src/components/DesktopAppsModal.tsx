@@ -82,7 +82,7 @@ export function DesktopAppsModal({
         <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-3.5">
             <img
-              src="/pwa-192x192.png"
+              src={`${import.meta.env.BASE_URL}pwa-192x192.png`}
               alt="OligoForge app icon"
               className="w-12 h-12 rounded-xl shadow-sm border border-slate-200/70 dark:border-slate-700"
             />

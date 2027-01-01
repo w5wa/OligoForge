@@ -45,6 +45,13 @@ npm run dev
 
 Open `http://localhost:3000`. No API keys are required for primer design, restriction digests, gel simulation, local GenBank/FASTA import, or Addgene HTML lookup.
 
+### GitHub Pages
+
+The static app is deployed at https://w5wa.github.io/OligoForge/ on pushes to `main`.
+Primer design and analysis run in the browser. GitHub Pages does not run the Express
+server, so live Addgene lookup requires a server deployment; bundled and cached
+plasmids and local file imports remain available.
+
 ### Available Scripts
 | Script | Description |
 | --- | --- |
